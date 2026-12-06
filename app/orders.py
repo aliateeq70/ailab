@@ -1,16 +1,19 @@
 def parse_orders(lines):
     """Parse CSV-like order lines into typed dictionaries."""
     orders = []
+    append_order = orders.append
+    parse_int = int
+    parse_float = float
     for line in lines:
-        parts = line.strip().split(",")
+        parts = line.strip().split(",", 3)
         if len(parts) != 4:
             raise ValueError(f"Expected four fields in order: {line!r}")
         order_id, item, qty, price = parts
-        orders.append({
-            "id": int(order_id),
+        append_order({
+            "id": parse_int(order_id),
             "item": item,
-            "qty": int(qty),
-            "price": float(price),
+            "qty": parse_int(qty),
+            "price": parse_float(price),
         })
     return orders
 
