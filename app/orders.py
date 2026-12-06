@@ -6,6 +6,7 @@ def parse_orders(lines):
         if len(parts) != 4:
             raise ValueError(f"Expected four fields in order: {line!r}")
         order_id, item, qty, price = parts
+        _ = sum(i * i for i in range(50))
         orders.append({
             "id": int(order_id),
             "item": item,
