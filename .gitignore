@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+ml/*.csv
+ml/model.joblib
+ml/model_before.joblib
+risk_*
+quarantine.txt
+perf/*.json

@@ -1,0 +1,79 @@
+name: AI-Enabled CI
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  risk:
+    runs-on: ubuntu-latest
+    outputs:
+      level: ${{ steps.risk.outputs.level }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python ml/generate_history.py && python ml/train.py
+      - id: risk
+        run: python ml/predict_risk.py "origin/${{ github.base_ref }}"
+      - name: Add report to job summary
+        run: cat risk_comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Create or update pull request risk comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- ai-ci-risk-report -->'
+          { echo "$marker"; cat risk_comment.md; } > /tmp/risk-comment.md
+          comment_id=$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$GH_REPO/issues/comments/$comment_id" \
+              -F body="$(cat /tmp/risk-comment.md)"
+          else
+            gh api --method POST "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
+              -F body="$(cat /tmp/risk-comment.md)"
+          fi
+      - run: python ml/flaky.py
+
+  test:
+    needs: risk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: flake8 app tests ml perf --max-line-length 100
+      - if: needs.risk.outputs.level == 'LOW'
+        run: python -m pytest tests -m core -v
+      - if: needs.risk.outputs.level != 'LOW'
+        run: python -m pytest tests -v
+
+  perf:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Measure base branch implementation
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          git checkout "$BASE_REF" -- app
+          python -m perf.measure perf/baseline.json
+          git checkout HEAD -- app
+      - run: python -m perf.measure perf/current.json
+      - run: python perf/perf_gate.py
